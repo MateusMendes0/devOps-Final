@@ -5,7 +5,7 @@ app = FastAPI(title="API do Trabalho Final de DevOps")
 
 @app.get("/")
 def mensagem() -> dict[str, str]:
-    return {"message": "API do trabalho final de DevOps"}
+    return {"message": "API do trabalho final de DevOps - v2"}
 
 
 @app.get("/health")
