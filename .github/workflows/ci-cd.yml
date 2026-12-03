@@ -9,6 +9,9 @@ jobs:
   ci-cd:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
 
     steps:
       - uses: actions/checkout@v7
@@ -35,18 +38,29 @@ jobs:
           kubectl_version: v1.37.1
           wait: 120s
 
-      - name: Deploy
-        shell: bash
+      - name: Deploy Kubernetes
         run: |
           kind load docker-image devops-api:local --name devops-ci
           kubectl apply -f k8s/
           kubectl rollout status deployment/devops-api --timeout=90s
+          kubectl get --raw /api/v1/namespaces/default/services/devops-api:8000/proxy/health
 
-          kubectl port-forward service/devops-api 8080:8000 --address=127.0.0.1 &
-          forward_pid=$!
-          trap 'kill "$forward_pid" 2>/dev/null || true' EXIT
+      - name: Instalar Nomad
+        run: |
+          curl -fsSL --retry 3 --max-time 45 -o "$RUNNER_TEMP/nomad.zip" \
+            https://releases.hashicorp.com/nomad/2.1.1/nomad_2.1.1_linux_amd64.zip
+          unzip -q "$RUNNER_TEMP/nomad.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
-          health=$(curl -fsS --retry 10 --retry-connrefused --retry-delay 1 \
-            --max-time 5 -w '\nHTTP %{http_code}' http://127.0.0.1:8080/health)
-          printf '%s\n' "$health"
-          test "$(tail -n 1 <<< "$health")" = 'HTTP 200'
+      - name: Deploy Nomad
+        run: |
+          sudo systemd-run --unit=devops-nomad \
+            "$(command -v nomad)" agent -dev -network-interface=lo -data-dir="$RUNNER_TEMP/nomad-data"
+
+          curl -fs --retry 20 --retry-connrefused --retry-delay 1 --max-time 2 \
+            http://127.0.0.1:4646/v1/agent/health >/dev/null \
+            || { sudo journalctl -u devops-nomad -n 40 --no-pager; exit 1; }
+
+          timeout 90s nomad job run nomad/api.nomad.hcl
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 --max-time 5 \
+            http://127.0.0.1:8081/health
