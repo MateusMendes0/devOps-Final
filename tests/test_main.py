@@ -9,7 +9,7 @@ def test_read_root():
     response = client.get("/")
 
     assert response.status_code == 200
-    assert response.json() == {"message": "API do trabalho final de DevOps"}
+    assert response.json() == {"message": "API do trabalho final de DevOps - v2"}
 
 
 def test_health():
